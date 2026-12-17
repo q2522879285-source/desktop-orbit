@@ -525,13 +525,23 @@ fn chosen(s:&State,(x,y):(i32,i32))->Option<usize>{
  if s.p<0.58{return None}
  s.hits.iter().rposition(|h|inside(x,y,h.rect))
 }
-fn left(s:&mut State,hit:usize){
- let Some(h)=s.hits.get(hit).cloned() else{return};
- match h.action{
-  Action::Group(g)=>{set_group(s,g);s.finger=None;}
-  Action::Item(i)=>{if !s.test{shell::open(&s.rows[i].path);}s.target=false;s.enter=None;s.away=None;}
- }
+fn left(s:&mut State,hit:usize)->Option<PathBuf>{
+ let h=s.hits.get(hit)?.clone();
+ let launch=match h.action{
+  Action::Group(g)=>{set_group(s,g);s.finger=None;None}
+  Action::Item(i)=>{let path=s.rows.get(i)?.path.clone();s.target=false;s.enter=None;s.away=None;Some(path)}
+ };
  paint(s);
+ launch
+}
+fn activate_at(pt:(i32,i32),open:impl FnOnce(&Path)){
+ // ShellExecuteExW can dispatch window messages on this thread. Release UI first.
+ let path=UI.with_borrow_mut(|u|{
+  let s=u.as_mut()?;
+  let hit=chosen(s,pt)?;
+  left(s,hit)
+ });
+ if let Some(path)=path{open(&path);}
 }
 fn move_menu(h:HWND,hit:usize){
  let item=UI.with_borrow(|u|u.as_ref().and_then(|s|match s.hits.get(hit)?.action {
@@ -554,7 +564,10 @@ unsafe extern "system" fn proc(h:HWND,m:u32,wp:WPARAM,lp:LPARAM)->LRESULT{
  match m{
  WM_MOUSEACTIVATE=>return LRESULT(MA_NOACTIVATE as isize),
  WM_MOUSEMOVE=>{},
- WM_LBUTTONUP=>UI.with_borrow_mut(|u|if let Some(s)=u.as_mut(){if let Some(i)=chosen(s,xy(lp)){left(s,i)}}),
+  WM_LBUTTONUP=>activate_at(xy(lp),|path|{
+  let live=UI.with_borrow(|u|u.as_ref().is_some_and(|s|!s.test));
+  if live{shell::open(path);}
+ }),
  WM_RBUTTONUP=>{let i=UI.with_borrow(|u|u.as_ref().and_then(|s|chosen(s,xy(lp))));if let Some(i)=i{move_menu(h,i)}}
  WM_MOUSEWHEEL|WM_ORBIT_SCROLL=>UI.with_borrow_mut(|u|if let Some(s)=u.as_mut(){roll(s,wheel(wp));}),
  WM_KEYDOWN if wp.0==VK_ESCAPE.0 as usize=>UI.with_borrow_mut(|u|if let Some(s)=u.as_mut(){s.target=false;s.enter=None;s.away=None;}),
@@ -688,4 +701,27 @@ pub fn smoke() {
   let receipt=serde_json::json!({"groups":count,"outer_icons":btns,"rendered":actual,"collapsed":hidden,"restored":restored,"selected_group":initial,"wheel_step_verified":wheel_verified,"label_hit":label_hit,"motion_verified":motion_verified,"category_transition":category_transition,"hover_verified":enter&&opened==Some(0),"wheel_wrap_verified":wrapped,"settings_verified":settings_verified,"desk_visibility_writes":false});
   let _=fs::write(appdir().join("visual-check.json"),receipt.to_string());
  });
+ // Simulate the shell calling back into the native window while handling a click.
+ let mut clicks=0;
+ for _ in 0..2 {
+  let chosen_item=UI.with_borrow_mut(|u|{
+   let s=u.as_mut()?;
+   s.target=true; s.p=1.; s.outer=1.; paint(s);
+   let hit=s.hits.iter().find(|h|matches!(h.action,Action::Item(_)))?;
+   let Action::Item(i)=hit.action else{return None};
+   let (x,y,w,h)=hit.rect;
+   Some((s.h,(x+w/2,y+h/2),s.rows.get(i)?.path.clone()))
+  });
+  if let Some((hwnd,pt,expected))=chosen_item{
+   activate_at(pt,|path|{
+    unsafe {let _=SendMessageW(hwnd,WM_SETTINGCHANGE,Some(WPARAM(0)),Some(LPARAM(0)));}
+    let closed=UI.with_borrow(|u|u.as_ref().is_some_and(|s|!s.target));
+    if path==expected&&closed{clicks+=1;}
+   });
+  }
+ }
+ let file=appdir().join("visual-check.json");
+ let mut receipt:serde_json::Value=serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+ receipt["click_launch_reentry_verified"]=serde_json::json!(clicks==2);
+ fs::write(file,receipt.to_string()).unwrap();
 }
