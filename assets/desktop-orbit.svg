@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+ <defs>
+  <linearGradient id="tile" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#334041"/><stop offset=".68" stop-color="#171f22"/><stop offset="1" stop-color="#101719"/></linearGradient>
+  <linearGradient id="orbit" x1="0" x2=".9" y1="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#f2ffe8"/><stop offset="1" stop-color="#97d6c0"/></linearGradient>
+ </defs>
+ <rect x="8" y="8" width="240" height="240" rx="60" fill="url(#tile)" stroke="#80948e" stroke-width="4"/>
+ <path d="M90 53 C148 40 193 80 191 134 C189 176 159 204 121 205" fill="none" stroke="url(#orbit)" stroke-width="18" stroke-linecap="round"/>
+ <path d="M70 93 C114 78 148 103 148 135 C148 162 128 178 103 175" fill="none" stroke="#78aaa2" stroke-width="14" stroke-linecap="round"/>
+ <circle cx="100" cy="135" r="12" fill="#e9f5df"/>
+ <circle cx="191" cy="118" r="14" fill="#f8c987" stroke="#182222" stroke-width="5"/>
+</svg>
